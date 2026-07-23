@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>gym-log — notes</title>
+<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#12151b">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="gym-log">
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="brand"><span class="dot"></span> gym-log</div>
+    <nav class="tabs">
+      <a href="index.html">dashboard</a>
+      <a href="checklist.html">checklist</a>
+      <a href="notes.html">notes</a>
+    </nav>
+  </div>
+
+  <div class="term">
+    <div class="term-head">
+      <span class="tdot t1"></span><span class="tdot t2"></span><span class="tdot t3"></span>
+      <span class="term-title">~/gym-log $ vim notes.md</span>
+    </div>
+    <div class="term-body">
+
+      <form class="note-form" id="noteForm">
+        <textarea id="noteInput" placeholder="jot down anything — a PR you hit, form cues, what to try next time…"></textarea>
+        <div class="row">
+          <button class="btn" type="submit">save note</button>
+        </div>
+      </form>
+
+      <div id="noteList"></div>
+      <div class="empty-state" id="emptyState" style="display:none;">no notes yet — write your first one above.</div>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <span>notes are stored endlessly and never auto-delete — clear one manually if you want it gone.</span>
+    <span style="display:flex;gap:8px;">
+      <a class="btn ghost" id="exportBtn">export backup</a>
+      <label class="btn ghost" style="cursor:pointer;">
+        import backup
+        <input type="file" id="importInput" accept="application/json" style="display:none;">
+      </label>
+    </span>
+  </footer>
+</div>
+
+<script src="app.js"></script>
+<script>
+function getNotes(){ return loadJSON(STORE.notes, []); }
+function setNotes(n){ saveJSON(STORE.notes, n); }
+
+function addNote(text){
+  const notes = getNotes();
+  notes.unshift({ id: 'n' + Date.now() + Math.random().toString(16).slice(2), text, created: new Date().toISOString(), updated: null });
+  setNotes(notes);
+}
+function deleteNote(id){
+  setNotes(getNotes().filter(n => n.id !== id));
+}
+function updateNote(id, text){
+  const notes = getNotes();
+  const n = notes.find(n => n.id === id);
+  if (n){ n.text = text; n.updated = new Date().toISOString(); }
+  setNotes(notes);
+}
+
+function escapeHtml(s){
+  const div = document.createElement('div');
+  div.textContent = s;
+  return div.innerHTML;
+}
+
+function fmtStamp(iso){
+  const d = new Date(iso);
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) +
+    ' · ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
+function render(){
+  const notes = getNotes();
+  const list = document.getElementById('noteList');
+  const empty = document.getElementById('emptyState');
+  list.innerHTML = '';
+
+  if (notes.length === 0){ empty.style.display = 'block'; return; }
+  empty.style.display = 'none';
+
+  notes.forEach(note => {
+    const div = document.createElement('div');
+    div.className = 'note';
+    const stamp = note.updated ? `edited ${fmtStamp(note.updated)}` : fmtStamp(note.created);
+    div.innerHTML = `
+      <div class="meta">
+        <span>${stamp}</span>
+        <span style="display:flex;gap:10px;">
+          <span class="del edit-note" title="edit">edit</span>
+          <span class="del" title="delete">✕</span>
+        </span>
+      </div>
+      <div class="note-text">${escapeHtml(note.text)}</div>
+    `;
+    div.querySelector('.del:last-child').addEventListener('click', () => {
+      if (confirm('Delete this note?')) { deleteNote(note.id); render(); }
+    });
+    div.querySelector('.edit-note').addEventListener('click', () => startEdit(div, note));
+    list.appendChild(div);
+  });
+}
+
+function startEdit(container, note){
+  container.innerHTML = `
+    <textarea class="edit-area">${escapeHtml(note.text)}</textarea>
+    <div class="row">
+      <button class="btn ghost cancel-edit" type="button">cancel</button>
+      <button class="btn save-edit" type="button">save</button>
+    </div>
+  `;
+  container.querySelector('.save-edit').addEventListener('click', () => {
+    const val = container.querySelector('.edit-area').value.trim();
+    if (val){ updateNote(note.id, val); }
+    render();
+  });
+  container.querySelector('.cancel-edit').addEventListener('click', render);
+}
+
+document.getElementById('noteForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = document.getElementById('noteInput');
+  const val = input.value.trim();
+  if (val){ addNote(val); input.value = ''; render(); }
+});
+
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>gym-log — checklist</title>
+<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#12151b">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="gym-log">
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="brand"><span class="dot"></span> gym-log</div>
+    <nav class="tabs">
+      <a href="index.html">dashboard</a>
+      <a href="checklist.html">checklist</a>
+      <a href="notes.html">notes</a>
+    </nav>
+  </div>
+
+  <div class="term">
+    <div class="term-head">
+      <span class="tdot t1"></span><span class="tdot t2"></span><span class="tdot t3"></span>
+      <span class="term-title">~/gym-log $ cat todo.list</span>
+    </div>
+    <div class="term-body">
+
+      <form class="task-form" id="taskForm">
+        <input type="text" id="taskInput" placeholder="add a productive habit, e.g. read tech articles" autocomplete="off">
+        <button class="btn" type="submit">add habit</button>
+      </form>
+
+      <div class="day-picker">
+        <div class="month-nav">
+          <button id="prevDay">‹</button>
+          <button id="todayBtn">•</button>
+          <button id="nextDay">›</button>
+        </div>
+        <div style="text-align:right;">
+          <div class="cur" id="curDate"></div>
+          <div class="sub" id="curSub"></div>
+        </div>
+      </div>
+
+      <ul class="task-list" id="taskList"></ul>
+      <div class="empty-state" id="emptyState" style="display:none;">no habits yet — add one above to start tracking it every day.</div>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <span>tick what you actually did today. the list of habits is shared across every day; only the ticks are per-day.</span>
+    <span style="display:flex;gap:8px;">
+      <a class="btn ghost" id="exportBtn">export backup</a>
+      <label class="btn ghost" style="cursor:pointer;">
+        import backup
+        <input type="file" id="importInput" accept="application/json" style="display:none;">
+      </label>
+    </span>
+  </footer>
+</div>
+
+<script src="app.js"></script>
+<script>
+let viewDate = new Date();
+viewDate.setHours(0,0,0,0);
+
+function getTasks(){ return loadJSON(STORE.tasks, []); }
+function setTasks(t){ saveJSON(STORE.tasks, t); }
+function getLog(){ return loadJSON(STORE.taskLog, {}); }
+function setLog(l){ saveJSON(STORE.taskLog, l); }
+
+function addTask(name){
+  const tasks = getTasks();
+  tasks.push({ id: 't' + Date.now() + Math.random().toString(16).slice(2), name });
+  setTasks(tasks);
+}
+function removeTask(id){
+  setTasks(getTasks().filter(t => t.id !== id));
+  const log = getLog();
+  for (const day in log){ delete log[day][id]; }
+  setLog(log);
+}
+function toggleDone(key, id){
+  const log = getLog();
+  if (!log[key]) log[key] = {};
+  log[key][id] = !log[key][id];
+  setLog(log);
+}
+
+function render(){
+  const key = todayKey(viewDate);
+  const isToday = key === todayKey(new Date());
+  document.getElementById('curDate').textContent = fmtLong(viewDate);
+  document.getElementById('curSub').textContent = isToday ? 'today' : '';
+
+  const tasks = getTasks();
+  const log = getLog();
+  const dayLog = log[key] || {};
+
+  const list = document.getElementById('taskList');
+  const empty = document.getElementById('emptyState');
+  list.innerHTML = '';
+
+  if (tasks.length === 0){
+    empty.style.display = 'block';
+    return;
+  }
+  empty.style.display = 'none';
+
+  tasks.forEach(task => {
+    const done = !!dayLog[task.id];
+    const li = document.createElement('li');
+    li.className = 'task-item' + (done ? ' done' : '');
+    li.innerHTML = `
+      <span class="checkbox ${done ? 'checked' : ''}">${done ? '✓' : ''}</span>
+      <span class="name">${escapeHtml(task.name)}</span>
+      <span class="del" title="remove this habit entirely">✕</span>
+    `;
+    li.querySelector('.checkbox').addEventListener('click', () => { toggleDone(key, task.id); render(); });
+    li.querySelector('.name').addEventListener('click', () => { toggleDone(key, task.id); render(); });
+    li.querySelector('.del').addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (confirm(`Remove "${task.name}" from your habit list? This removes it from every day.`)) {
+        removeTask(task.id); render();
+      }
+    });
+    list.appendChild(li);
+  });
+}
+
+function escapeHtml(s){
+  const div = document.createElement('div');
+  div.textContent = s;
+  return div.innerHTML;
+}
+
+document.getElementById('taskForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = document.getElementById('taskInput');
+  const val = input.value.trim();
+  if (val){ addTask(val); input.value = ''; render(); }
+});
+
+document.getElementById('prevDay').addEventListener('click', () => { viewDate = addDays(viewDate, -1); render(); });
+document.getElementById('nextDay').addEventListener('click', () => { viewDate = addDays(viewDate, 1); render(); });
+document.getElementById('todayBtn').addEventListener('click', () => { viewDate = new Date(); viewDate.setHours(0,0,0,0); render(); });
+
+render();
+</script>
+</body>
+</html>

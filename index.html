@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>gym-log — dashboard</title>
+<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#12151b">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="gym-log">
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="brand"><span class="dot"></span> gym-log</div>
+    <nav class="tabs">
+      <a href="index.html">dashboard</a>
+      <a href="checklist.html">checklist</a>
+      <a href="notes.html">notes</a>
+    </nav>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="term">
+    <div class="term-head">
+      <span class="tdot t1"></span><span class="tdot t2"></span><span class="tdot t3"></span>
+      <span class="term-title">~/gym-log $ git log --graph --oneline --all</span>
+    </div>
+    <div class="term-body">
+      <div class="heatmap-scroll">
+        <div class="heatmap" id="heatmap"></div>
+      </div>
+      <div class="legend">
+        <span>less</span>
+        <span class="cell"></span>
+        <span class="cell l1"></span>
+        <span class="cell l2"></span>
+        <span class="cell l3"></span>
+        <span class="cell l4"></span>
+        <span>more</span>
+        <span style="margin-left:14px;">click a day to log · click again to cycle effort</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="term">
+    <div class="term-head">
+      <span class="tdot t1"></span><span class="tdot t2"></span><span class="tdot t3"></span>
+      <span class="term-title" id="monthTitle">this month</span>
+    </div>
+    <div class="term-body">
+      <div class="month-head">
+        <h2 id="monthLabel"></h2>
+        <div class="month-nav">
+          <button id="prevMonth">‹</button>
+          <button id="todayBtn">•</button>
+          <button id="nextMonth">›</button>
+        </div>
+      </div>
+      <div class="cal-grid" id="calGrid"></div>
+      <div class="hint">green squares are gym days you've locked in. tap once for a light session, tap again to bump the intensity, tap a 5th time to clear it.</div>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <span>data lives only in this browser's storage — back it up before clearing history or switching devices.</span>
+    <span style="display:flex;gap:8px;">
+      <a class="btn ghost" id="exportBtn">export backup</a>
+      <label class="btn ghost" style="cursor:pointer;">
+        import backup
+        <input type="file" id="importInput" accept="application/json" style="display:none;">
+      </label>
+    </span>
+  </footer>
+</div>
+
+<script src="app.js"></script>
+<script>
+const DOW = ['S','M','T','W','T','F','S'];
+let viewYear = new Date().getFullYear();
+let viewMonth = new Date().getMonth();
+
+function levelClass(lvl){
+  return lvl ? `l${lvl}` : '';
+}
+
+function cycleLevel(key){
+  const visits = getVisits();
+  const cur = visits[key] || 0;
+  const next = cur >= 4 ? 0 : cur + 1;
+  if (next === 0) delete visits[key];
+  else visits[key] = next;
+  saveJSON(STORE.visits, visits);
+  renderAll();
+}
+
+function renderStats(){
+  const visits = getVisits();
+  const streak = computeStreak(visits);
+  const now = new Date();
+  const monthCount = computeMonthCount(visits, now.getFullYear(), now.getMonth());
+  const total = computeTotal(visits);
+  const el = document.getElementById('stats');
+  el.innerHTML = `
+    <div class="stat amber"><div class="num">${streak}</div><div class="label">day streak</div></div>
+    <div class="stat"><div class="num">${monthCount}</div><div class="label">sessions this month</div></div>
+    <div class="stat"><div class="num">${total}</div><div class="label">total logged</div></div>
+  `;
+}
+
+function renderHeatmap(){
+  const visits = getVisits();
+  const container = document.getElementById('heatmap');
+  container.innerHTML = '';
+  const weeks = 52;
+  const totalDays = weeks * 7;
+  const today = new Date();
+  // find the Sunday that starts the grid, `totalDays` back from today (rounded to a full week)
+  const start = addDays(today, -(totalDays - 1));
+  const startDow = start.getDay();
+  const gridStart = addDays(start, -startDow);
+  const todayStr = todayKey(today);
+
+  let cursor = new Date(gridStart);
+  const totalCells = weeks * 7 + 7;
+  for (let i = 0; i < totalCells; i++){
+    const key = todayKey(cursor);
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    if (cursor > today){
+      cell.classList.add('future');
+    } else {
+      const lvl = visits[key] || 0;
+      if (lvl) cell.classList.add(levelClass(lvl));
+      cell.title = `${key}${lvl ? ' — logged' : ''}`;
+      cell.addEventListener('click', () => cycleLevel(key));
+    }
+    if (key === todayStr) cell.classList.add('today-marker');
+    container.appendChild(cell);
+    cursor = addDays(cursor, 1);
+  }
+  // auto scroll to the most recent (right) edge
+  const scrollWrap = container.parentElement;
+  requestAnimationFrame(() => { scrollWrap.scrollLeft = scrollWrap.scrollWidth; });
+}
+
+function renderMonth(){
+  const visits = getVisits();
+  const label = new Date(viewYear, viewMonth, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  document.getElementById('monthLabel').textContent = label;
+
+  const grid = document.getElementById('calGrid');
+  grid.innerHTML = '';
+  DOW.forEach(d => {
+    const el = document.createElement('div');
+    el.className = 'cal-dow';
+    el.textContent = d;
+    grid.appendChild(el);
+  });
+
+  const firstDay = new Date(viewYear, viewMonth, 1);
+  const startPad = firstDay.getDay();
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const todayStr = todayKey(new Date());
+
+  for (let i = 0; i < startPad; i++){
+    const pad = document.createElement('div');
+    pad.className = 'cal-day empty';
+    grid.appendChild(pad);
+  }
+  for (let day = 1; day <= daysInMonth; day++){
+    const d = new Date(viewYear, viewMonth, day);
+    const key = todayKey(d);
+    const lvl = visits[key] || 0;
+    const cell = document.createElement('div');
+    cell.className = 'cal-day' + (lvl ? ' ' + levelClass(lvl) : '');
+    if (key === todayStr) cell.classList.add('today');
+    cell.textContent = day;
+    cell.addEventListener('click', () => cycleLevel(key));
+    grid.appendChild(cell);
+  }
+}
+
+function renderAll(){
+  renderStats();
+  renderHeatmap();
+  renderMonth();
+}
+
+document.getElementById('prevMonth').addEventListener('click', () => {
+  viewMonth--; if (viewMonth < 0){ viewMonth = 11; viewYear--; }
+  renderMonth();
+});
+document.getElementById('nextMonth').addEventListener('click', () => {
+  viewMonth++; if (viewMonth > 11){ viewMonth = 0; viewYear++; }
+  renderMonth();
+});
+document.getElementById('todayBtn').addEventListener('click', () => {
+  const now = new Date();
+  viewYear = now.getFullYear(); viewMonth = now.getMonth();
+  renderMonth();
+});
+
+renderAll();
+</script>
+</body>
+</html>
